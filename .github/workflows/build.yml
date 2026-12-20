@@ -1,0 +1,58 @@
+name: Build Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pyinstaller
+
+      - name: Read version
+        shell: pwsh
+        run: |
+          $v = python -c "from version import VERSION; print(VERSION)"
+          "VER=$v" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Make icon
+        run: python make_icon.py
+
+      - name: Build app (PyInstaller)
+        run: >
+          pyinstaller --noconfirm --windowed --name RustDropsFarmer --icon icon.ico
+          --collect-all playwright --hidden-import pystray._win32 --hidden-import PIL.ImageTk app.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=$env:VER installer.iss'
+
+      - name: Save installer as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustDropsFarmer_Setup_${{ env.VER }}
+          path: installer_out/*.exe
+
+      - name: Publish release with download link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VER }}
+          name: Rust Drops Farmer ${{ env.VER }}
+          body: |
+            Скачайте RustDropsFarmer_Setup_${{ env.VER }}.exe ниже (раздел Assets), запустите и установите.
+            Windows может показать предупреждение SmartScreen: Подробнее, затем Выполнить в любом случае.
+          files: installer_out/*.exe
